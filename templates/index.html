@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Task Manager</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#17212b;--mute:#5d6b73;--paper:#f1f4f3;--panel:#fff;--line:#d5dcda;--teal:#0f6e6b;--plum:#7a4fb5;--moss:#4c8c2b;--amber:#c77a0a;--red:#b3261e}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.4 "IBM Plex Sans",system-ui,sans-serif;color:var(--ink);background:var(--paper);display:flex;flex-direction:column;font-variant-numeric:tabular-nums}
+header{display:flex;align-items:center;gap:20px;padding:10px 18px;background:var(--ink);color:#fff}
+header h1{font-size:16px;font-weight:600;margin:0}
+header small{color:#a9b8bf}
+nav{display:flex;gap:4px;margin-left:auto}
+nav button{background:none;border:0;color:#cdd8dc;padding:7px 14px;border-radius:6px;font:inherit;cursor:pointer}
+nav button.on{background:#fff;color:var(--ink);font-weight:600}
+nav button:focus-visible,.tool button:focus-visible,th:focus-visible,.res:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+main{flex:1;min-height:0;display:flex}
+section{display:none;flex:1;min-width:0;flex-direction:column}
+section.on{display:flex}
+.tool{display:flex;gap:10px;align-items:center;padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line)}
+.tool input{flex:1;max-width:320px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;font:inherit}
+.tool button{padding:7px 14px;border-radius:6px;border:1px solid var(--line);background:var(--panel);font:inherit;cursor:pointer}
+.tool button.danger{background:var(--red);border-color:var(--red);color:#fff}
+.tool button:disabled{opacity:.4;cursor:not-allowed}
+.msg{margin-left:auto;color:var(--mute);font-size:13px}
+.msg.err{color:var(--red)}
+.scroll{flex:1;overflow:auto;background:var(--panel)}
+table{border-collapse:collapse;width:100%}
+th{position:sticky;top:0;background:var(--panel);text-align:left;font-weight:500;color:var(--mute);padding:8px 14px;border-bottom:1px solid var(--line);cursor:pointer;white-space:nowrap;user-select:none}
+th .big{display:block;font-size:18px;color:var(--ink);font-weight:500}
+th.num,td.num{text-align:right}
+th.sorted{color:var(--teal)}
+td{padding:6px 14px;border-bottom:1px solid #eef1f0;white-space:nowrap}
+tr.sel td{background:#d9eceb!important;box-shadow:inset 0 0 0 0 #0000}
+tbody tr{cursor:default}
+tbody tr:hover td{background:#f4f8f7}
+.perf{display:flex;flex:1;min-height:0}
+.side{width:260px;background:var(--panel);border-right:1px solid var(--line);overflow:auto}
+.res{display:flex;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center;width:100%;background:none;border-left:0;border-right:0;border-top:0;text-align:left;font:inherit;color:inherit}
+.res.on{background:#e7f1f0}
+.res canvas{width:70px;height:44px;border:1px solid var(--line);flex:none}
+.res b{display:block;font-weight:600}
+.res span{color:var(--mute);font-size:12.5px}
+.detail{flex:1;min-width:0;padding:20px 26px;overflow:auto}
+.detail h2{margin:0;font-size:24px;font-weight:500}
+.detail .sub{color:var(--mute);margin:2px 0 14px}
+#big{width:100%;height:280px;background:var(--panel);border:1px solid var(--line);display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px 24px;margin-top:20px}
+.stats div span{display:block;color:var(--mute);font-size:12.5px}
+.stats div b{font-size:20px;font-weight:500}
+.cores{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:22px}
+.core{border:1px solid var(--line);background:var(--panel);height:46px;position:relative}
+.core i{position:absolute;left:0;bottom:0;width:100%;background:var(--teal);opacity:.35}
+.core em{position:absolute;left:6px;top:3px;font-size:12px;font-style:normal;color:var(--mute)}
+.empty{padding:24px 18px;color:var(--mute);margin:0}
+.empty:empty{display:none}
+.subhead{margin:22px 14px 6px;font-size:15px;font-weight:600}
+td.run{color:var(--teal);font-weight:500}
+td.cmd{max-width:520px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:700px){.perf{flex-direction:column}.side{width:100%;display:flex;overflow-x:auto;border-right:0}.res{min-width:200px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Task Manager</h1><small>{{ host }} &middot; {{ os }}</small>
+  <nav>
+    <button class="on" data-tab="processes">Processes</button>
+    <button data-tab="performance">Performance</button>
+    <button data-tab="services">Services</button>
+    <button data-tab="startup">Startup</button>
+    <button data-tab="users">Users</button>
+  </nav>
+</header>
+<main>
+  <section id="processes" class="on">
+    <div class="tool">
+      <input id="q" type="search" placeholder="Search by name or PID" aria-label="Search processes">
+      <button id="end" class="danger" disabled>End task</button>
+      <span id="msg" class="msg" role="status"></span>
+    </div>
+    <div class="scroll"><table>
+      <thead><tr id="head"></tr></thead><tbody id="body"></tbody>
+    </table></div>
+  </section>
+  <section id="performance">
+    <div class="perf">
+      <div class="side" id="side"></div>
+      <div class="detail">
+        <h2 id="dtitle"></h2><div class="sub" id="dsub"></div>
+        <canvas id="big" width="900" height="280"></canvas>
+        <div class="stats" id="stats"></div>
+        <div class="cores" id="cores"></div>
+      </div>
+    </div>
+  </section>
+  <section id="services">
+    <div class="tool">
+      <input id="sq" type="search" placeholder="Search services" aria-label="Search services">
+      <button id="sstart" disabled>Start</button><button id="sstop" disabled>Stop</button>
+      <span id="smsg" class="msg" role="status"></span>
+    </div>
+    <div class="scroll"><table><thead id="shead"></thead><tbody id="sbody"></tbody></table><p class="empty" id="sempty"></p></div>
+  </section>
+  <section id="startup">
+    <div class="tool">
+      <input id="uq" type="search" placeholder="Search startup apps" aria-label="Search startup apps">
+      <button id="urefresh">Refresh</button>
+      <span class="msg">Read-only list of what runs when you sign in.</span>
+    </div>
+    <div class="scroll"><table><thead id="uhead"></thead><tbody id="ubody"></tbody></table><p class="empty" id="uempty"></p></div>
+  </section>
+  <section id="users">
+    <div class="scroll"><table><thead id="ghead"></thead><tbody id="gbody"></tbody></table>
+    <h3 class="subhead">Signed-in sessions</h3>
+    <table><thead id="xhead"></thead><tbody id="xbody"></tbody></table></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const fmt = b => { const u=['B','KB','MB','GB','TB']; let i=0; while(b>=1024&&i<4){b/=1024;i++} return b.toFixed(i?1:0)+' '+u[i]; };
+const rate = b => fmt(b)+'/s';
+const up = s => { const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60); return `${d}d ${h}h ${m}m`; };
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- tabs ---------- */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === b.dataset.tab));
+  drawAll(); loadTab(b.dataset.tab);
+});
+
+/* ---------- processes ---------- */
+const cols = [
+  {k:'name',  t:'Name'},
+  {k:'pid',   t:'PID', num:1},
+  {k:'status',t:'Status'},
+  {k:'user',  t:'User'},
+  {k:'threads',t:'Threads', num:1},
+  {k:'cpu',   t:'CPU', num:1, big:'cpu'},
+  {k:'mem',   t:'Memory', num:1, big:'mem'},
+];
+let rows = [], totals = {cpu:0, mem:0}, sort = {k:'cpu', dir:-1}, sel = null;
+
+function head() {
+  $('#head').innerHTML = cols.map(c => {
+    const arrow = sort.k===c.k ? (sort.dir<0?' ▾':' ▴') : '';
+    const big = c.big ? `<span class="big">${totals[c.big].toFixed(0)}%</span>` : '';
+    return `<th tabindex="0" data-k="${c.k}" class="${c.num?'num':''} ${sort.k===c.k?'sorted':''}">${big}${c.t}${arrow}</th>`;
+  }).join('');
+  document.querySelectorAll('#head th').forEach(th => {
+    const go = () => { const k=th.dataset.k; sort = {k, dir: sort.k===k ? -sort.dir : (k==='name'?1:-1)}; render(); };
+    th.onclick = go; th.onkeydown = e => { if (e.key==='Enter') go(); };
+  });
+}
+function render() {
+  const q = $('#q').value.trim().toLowerCase();
+  let r = rows.filter(p => !q || p.name.toLowerCase().includes(q) || String(p.pid).includes(q));
+  r.sort((a,b) => (a[sort.k]>b[sort.k]?1:a[sort.k]<b[sort.k]?-1:0) * sort.dir);
+  const maxMem = Math.max(...rows.map(p=>p.mem), 1);
+  head();
+  $('#body').innerHTML = r.map(p => {
+    const cpuA = Math.min(p.cpu/30,1)*.45, memA = (p.mem/maxMem)*.45;
+    return `<tr data-pid="${p.pid}" class="${p.pid===sel?'sel':''}">
+      <td>${esc(p.name)}</td><td class="num">${p.pid}</td><td>${esc(p.status)}</td><td>${esc(p.user)}</td>
+      <td class="num">${p.threads}</td>
+      <td class="num" style="background:rgba(15,110,107,${cpuA})">${p.cpu.toFixed(1)}%</td>
+      <td class="num" style="background:rgba(15,110,107,${memA})">${fmt(p.mem)}</td></tr>`;
+  }).join('');
+  $('#end').disabled = sel===null;
+}
+$('#body').onclick = e => {
+  const tr = e.target.closest('tr'); if (!tr) return;
+  sel = +tr.dataset.pid; render();
+};
+$('#q').oninput = render;
+$('#end').onclick = async () => {
+  const p = rows.find(x => x.pid===sel); if (!p) return;
+  if (!confirm(`End "${p.name}" (PID ${p.pid})? Unsaved data in it will be lost.`)) return;
+  const r = await fetch('/api/kill/'+sel, {method:'POST'});
+  const m = $('#msg');
+  m.className = 'msg' + (r.ok ? '' : ' err');
+  m.textContent = r.ok ? `Ended ${p.name}.` : (await r.text()).replace(/<[^>]*>/g,' ').trim().slice(0,90);
+  if (r.ok) sel = null;
+  setTimeout(() => m.textContent = '', 4000);
+  loadProcs();
+};
+async function loadProcs() {
+  try {
+    const d = await (await fetch('/api/processes')).json();
+    rows = d.rows; totals = {cpu:d.cpu, mem:d.mem};
+    if (sel!==null && !rows.some(p=>p.pid===sel)) sel = null;
+    render();
+  } catch (e) { $('#msg').textContent = 'Lost connection to the server.'; $('#msg').className='msg err'; }
+}
+
+/* ---------- performance ---------- */
+const N = 60;
+const R = {
+  cpu:  {name:'CPU',     color:'#0f6e6b', h:[], fixed:100},
+  mem:  {name:'Memory',  color:'#7a4fb5', h:[], fixed:100},
+  disk: {name:'Disk',    color:'#4c8c2b', h:[], fixed:0},
+  net:  {name:'Network', color:'#c77a0a', h:[], fixed:0},
+};
+let cur = 'cpu', perf = null;
+
+function graph(cv, key, full) {
+  const r = R[key], c = cv.getContext('2d'), w = cv.width, h = cv.height;
+  c.clearRect(0,0,w,h);
+  const max = r.fixed || Math.max(...r.h, 1024*100) * 1.2;
+  if (full) {
+    c.strokeStyle = '#e3e8e6'; c.lineWidth = 1;
+    for (let i=1;i<10;i++){ const x=w/10*i; c.beginPath(); c.moveTo(x,0); c.lineTo(x,h); c.stroke(); }
+    for (let i=1;i<5;i++){ const y=h/5*i; c.beginPath(); c.moveTo(0,y); c.lineTo(w,y); c.stroke(); }
+  }
+  const pts = r.h.map((v,i) => [w - (r.h.length-1-i)*(w/(N-1)), h - (v/max)*(h-2) - 1]);
+  if (!pts.length) return;
+  c.beginPath(); c.moveTo(pts[0][0], h);
+  pts.forEach(p => c.lineTo(p[0], p[1])); c.lineTo(pts[pts.length-1][0], h); c.closePath();
+  c.fillStyle = r.color + '33'; c.fill();
+  c.beginPath(); pts.forEach((p,i) => i ? c.lineTo(p[0],p[1]) : c.moveTo(p[0],p[1]));
+  c.strokeStyle = r.color; c.lineWidth = full ? 2 : 1.5; c.stroke();
+}
+function summary(k) {
+  if (!perf) return '';
+  return {cpu:`${perf.cpu.toFixed(0)}%` + (perf.freq?` ${(perf.freq/1000).toFixed(2)} GHz`:''),
+    mem:`${fmt(perf.mem_used)}/${fmt(perf.mem_total)} (${perf.mem_percent.toFixed(0)}%)`,
+    disk:`R ${rate(perf.disk_read)} W ${rate(perf.disk_write)}`,
+    net:`S ${rate(perf.net_sent)} R ${rate(perf.net_recv)}`}[k];
+}
+function side() {
+  $('#side').innerHTML = Object.keys(R).map(k => `<button class="res ${k===cur?'on':''}" data-k="${k}">
+    <canvas width="140" height="88" id="m-${k}"></canvas><div><b>${R[k].name}</b><span>${summary(k)}</span></div></button>`).join('');
+  document.querySelectorAll('.res').forEach(b => b.onclick = () => { cur = b.dataset.k; side(); drawAll(); });
+}
+function stat(l, v) { return `<div><span>${l}</span><b>${v}</b></div>`; }
+function detail() {
+  if (!perf) return;
+  $('#dtitle').textContent = R[cur].name;
+  const p = perf;
+  $('#dsub').textContent = {cpu:`${p.physical} cores, ${p.logical} logical processors`, mem:`${fmt(p.mem_total)} installed`,
+    disk:'Read and write speed across all drives', net:'Data sent and received across all adapters'}[cur];
+  const s = {
+    cpu: stat('Utilization', p.cpu.toFixed(0)+'%') + stat('Speed', p.freq ? (p.freq/1000).toFixed(2)+' GHz':'n/a') + stat('Processes', p.procs) + stat('Up time', up(p.uptime)),
+    mem: stat('In use', fmt(p.mem_used)) + stat('Available', fmt(p.mem_available)) + stat('Utilization', p.mem_percent.toFixed(0)+'%') + stat('Total', fmt(p.mem_total)),
+    disk: stat('Read speed', rate(p.disk_read)) + stat('Write speed', rate(p.disk_write)),
+    net: stat('Send', rate(p.net_sent)) + stat('Receive', rate(p.net_recv)),
+  }[cur];
+  $('#stats').innerHTML = s;
+  $('#cores').innerHTML = cur==='cpu' ? p.cores.map((v,i) => `<div class="core"><em>CPU ${i}</em><i style="height:${v}%"></i></div>`).join('') : '';
+}
+function drawAll() {
+  if (!$('#performance').classList.contains('on')) return;
+  Object.keys(R).forEach(k => { const c = $('#m-'+k); if (c) graph(c, k, false); });
+  graph($('#big'), cur, true);
+  document.querySelectorAll('.res').forEach(b => b.querySelector('span').textContent = summary(b.dataset.k));
+  detail();
+}
+async function loadPerf() {
+  try {
+    perf = await (await fetch('/api/performance')).json();
+    const v = {cpu:perf.cpu, mem:perf.mem_percent, disk:perf.disk_read+perf.disk_write, net:perf.net_sent+perf.net_recv};
+    Object.keys(R).forEach(k => { R[k].h.push(v[k]); if (R[k].h.length>N) R[k].h.shift(); });
+    drawAll();
+  } catch (e) {}
+}
+
+/* ---------- generic small tables ---------- */
+function fill(head, body, cols, rows, opts = {}) {
+  $(head).innerHTML = '<tr>' + cols.map(c => `<th class="${c.num?'num':''}">${c.t}</th>`).join('') + '</tr>';
+  $(body).innerHTML = rows.map(r => `<tr ${opts.key ? `data-k="${esc(r[opts.key])}"` : ''} class="${opts.sel && r[opts.key]===opts.sel ? 'sel' : ''}">` +
+    cols.map(c => `<td class="${c.num?'num':''} ${c.cls ? c.cls(r) : ''}">${esc(c.f ? c.f(r) : r[c.k])}</td>`).join('') + '</tr>').join('');
+}
+const match = (r, q) => !q || Object.values(r).some(v => String(v).toLowerCase().includes(q));
+const WIN_ONLY = 'This tab reads Windows data, so it is empty on this computer. Run the app on Windows to see it.';
+
+/* ---------- services ---------- */
+let svc = [], svcSel = null;
+function renderSvc() {
+  const q = $('#sq').value.trim().toLowerCase();
+  const r = svc.filter(s => match(s, q)).sort((a,b) => a.display.localeCompare(b.display));
+  fill('#shead', '#sbody', [
+    {t:'Name', k:'display'}, {t:'Service', k:'name'}, {t:'PID', k:'pid', num:1},
+    {t:'Status', k:'status', cls: s => s.status==='running' ? 'run' : ''}, {t:'Startup type', k:'start'}], r, {key:'name', sel:svcSel});
+  const s = svc.find(x => x.name===svcSel);
+  $('#sstart').disabled = !s || s.status==='running';
+  $('#sstop').disabled = !s || s.status!=='running';
+}
+$('#sbody').onclick = e => { const tr = e.target.closest('tr'); if (tr) { svcSel = tr.dataset.k; renderSvc(); } };
+$('#sq').oninput = renderSvc;
+async function svcDo(action) {
+  const m = $('#smsg'); m.className = 'msg'; m.textContent = 'Working...';
+  const r = await fetch(`/api/service/${encodeURIComponent(svcSel)}/${action}`, {method:'POST'});
+  if (r.ok) m.textContent = action==='start' ? 'Start requested.' : 'Stop requested.';
+  else { m.className = 'msg err'; m.textContent = (await r.text()).replace(/<[^>]*>/g,' ').trim().slice(0,90); }
+  setTimeout(() => { m.textContent = ''; loadSvc(); }, 1500);
+}
+$('#sstart').onclick = () => svcDo('start');
+$('#sstop').onclick = () => confirm(`Stop "${svcSel}"? Programs that need it may stop working.`) && svcDo('stop');
+async function loadSvc() {
+  const d = await (await fetch('/api/services')).json();
+  svc = d.rows; $('#sempty').textContent = d.supported ? '' : WIN_ONLY; renderSvc();
+}
+
+/* ---------- startup ---------- */
+let stp = [];
+function renderStp() {
+  const q = $('#uq').value.trim().toLowerCase();
+  fill('#uhead', '#ubody', [{t:'Name', k:'name'}, {t:'Applies to', k:'scope'}, {t:'Source', k:'source'}, {t:'Command', k:'command', cls: () => 'cmd'}],
+    stp.filter(s => match(s, q)));
+}
+$('#uq').oninput = renderStp;
+async function loadStp() {
+  const d = await (await fetch('/api/startup')).json();
+  stp = d.rows;
+  $('#uempty').textContent = !d.supported ? WIN_ONLY : (d.rows.length ? '' : 'No startup apps found.');
+  renderStp();
+}
+$('#urefresh').onclick = loadStp;
+
+/* ---------- users ---------- */
+async function loadUsers() {
+  const d = await (await fetch('/api/users')).json();
+  fill('#ghead', '#gbody', [{t:'User', k:'user'}, {t:'Processes', k:'procs', num:1},
+    {t:'CPU', num:1, f: u => u.cpu.toFixed(1)+'%'}, {t:'Memory', num:1, f: u => fmt(u.mem)}],
+    d.users.sort((a,b) => b.mem - a.mem));
+  fill('#xhead', '#xbody', [{t:'User', k:'user'}, {t:'Terminal', k:'terminal'},
+    {t:'Signed in', f: s => new Date(s.started*1000).toLocaleString()}], d.sessions);
+}
+
+/* ---------- tab loading ---------- */
+const tabLoad = {services: loadSvc, startup: loadStp, users: loadUsers};
+const activeTab = () => document.querySelector('section.on').id;
+function loadTab(t) { if (tabLoad[t]) tabLoad[t]().catch(() => {}); }
+setInterval(() => { const t = activeTab(); if (t==='services' || t==='users') loadTab(t); }, 4000);
+side();
+loadProcs(); loadPerf();
+setInterval(loadProcs, 2000);
+setInterval(loadPerf, 1000);
+</script>
+</body>
+</html>
