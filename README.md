@@ -3,8 +3,8 @@
 A Windows-style task manager built with Python (Flask + psutil) and an HTML dashboard.
 
 ## Features
-- Processes: live list, sort, search, End task
-- Performance: CPU, Memory, Disk, Network graphs
+- Processes: live list with CPU, Memory, Disk, Connections, GPU, Power usage; sort, search, End task
+- Performance: CPU, Memory, Disk, Network, GPU, Power graphs
 - Services: list, Start/Stop (Windows)
 - Startup: programs that run at sign-in (Windows, read-only)
 - Users: per-user totals and signed-in sessions

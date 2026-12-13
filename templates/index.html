@@ -141,8 +141,12 @@ const cols = [
   {k:'threads',t:'Threads', num:1},
   {k:'cpu',   t:'CPU', num:1, big:'cpu'},
   {k:'mem',   t:'Memory', num:1, big:'mem'},
+  {k:'disk',  t:'Disk', num:1},
+  {k:'conns', t:'Connections', num:1},
+  {k:'gpu',   t:'GPU', num:1, big:'gpu'},
+  {k:'pscore',t:'Power usage'},
 ];
-let rows = [], totals = {cpu:0, mem:0}, sort = {k:'cpu', dir:-1}, sel = null;
+let rows = [], totals = {cpu:0, mem:0, gpu:0}, sort = {k:'cpu', dir:-1}, sel = null;
 
 function head() {
   $('#head').innerHTML = cols.map(c => {
@@ -162,12 +166,16 @@ function render() {
   const maxMem = Math.max(...rows.map(p=>p.mem), 1);
   head();
   $('#body').innerHTML = r.map(p => {
-    const cpuA = Math.min(p.cpu/30,1)*.45, memA = (p.mem/maxMem)*.45;
+    const cpuA = Math.min(p.cpu/30,1)*.45, memA = (p.mem/maxMem)*.45, diskA = Math.min(p.disk/(20*1048576),1)*.45, gpuA = Math.min(p.gpu/50,1)*.45;
     return `<tr data-pid="${p.pid}" class="${p.pid===sel?'sel':''}">
       <td>${esc(p.name)}</td><td class="num">${p.pid}</td><td>${esc(p.status)}</td><td>${esc(p.user)}</td>
       <td class="num">${p.threads}</td>
       <td class="num" style="background:rgba(15,110,107,${cpuA})">${p.cpu.toFixed(1)}%</td>
-      <td class="num" style="background:rgba(15,110,107,${memA})">${fmt(p.mem)}</td></tr>`;
+      <td class="num" style="background:rgba(15,110,107,${memA})">${fmt(p.mem)}</td>
+      <td class="num" style="background:rgba(15,110,107,${diskA})">${p.disk ? rate(p.disk) : '0 B/s'}</td>
+      <td class="num">${p.conns}</td>
+      <td class="num" style="background:rgba(15,110,107,${gpuA})">${p.gpu.toFixed(1)}%</td>
+      <td>${p.power}</td></tr>`;
   }).join('');
   $('#end').disabled = sel===null;
 }
@@ -190,7 +198,7 @@ $('#end').onclick = async () => {
 async function loadProcs() {
   try {
     const d = await (await fetch('/api/processes')).json();
-    rows = d.rows; totals = {cpu:d.cpu, mem:d.mem};
+    rows = d.rows; totals = {cpu:d.cpu, mem:d.mem, gpu:d.gpu};
     if (sel!==null && !rows.some(p=>p.pid===sel)) sel = null;
     render();
   } catch (e) { $('#msg').textContent = 'Lost connection to the server.'; $('#msg').className='msg err'; }
@@ -203,6 +211,8 @@ const R = {
   mem:  {name:'Memory',  color:'#7a4fb5', h:[], fixed:100},
   disk: {name:'Disk',    color:'#4c8c2b', h:[], fixed:0},
   net:  {name:'Network', color:'#c77a0a', h:[], fixed:0},
+  gpu:  {name:'GPU',     color:'#2b6cb0', h:[], fixed:100},
+  power:{name:'Power',   color:'#a3346b', h:[], fixed:100},
 };
 let cur = 'cpu', perf = null;
 
@@ -228,7 +238,9 @@ function summary(k) {
   return {cpu:`${perf.cpu.toFixed(0)}%` + (perf.freq?` ${(perf.freq/1000).toFixed(2)} GHz`:''),
     mem:`${fmt(perf.mem_used)}/${fmt(perf.mem_total)} (${perf.mem_percent.toFixed(0)}%)`,
     disk:`R ${rate(perf.disk_read)} W ${rate(perf.disk_write)}`,
-    net:`S ${rate(perf.net_sent)} R ${rate(perf.net_recv)}`}[k];
+    net:`S ${rate(perf.net_sent)} R ${rate(perf.net_recv)}`,
+    gpu: perf.gpu_supported ? `${perf.gpu.toFixed(0)}%` : 'Not available',
+    power: perf.battery ? `${perf.battery.percent}% ${perf.battery.plugged?'plugged in':'on battery'}` : 'No battery'}[k];
 }
 function side() {
   $('#side').innerHTML = Object.keys(R).map(k => `<button class="res ${k===cur?'on':''}" data-k="${k}">
@@ -241,12 +253,13 @@ function detail() {
   $('#dtitle').textContent = R[cur].name;
   const p = perf;
   $('#dsub').textContent = {cpu:`${p.physical} cores, ${p.logical} logical processors`, mem:`${fmt(p.mem_total)} installed`,
-    disk:'Read and write speed across all drives', net:'Data sent and received across all adapters'}[cur];
+    disk:'Read and write speed across all drives', net:'Data sent and received across all adapters', gpu:gpuSub(p), power:'Battery and power details'}[cur];
   const s = {
     cpu: stat('Utilization', p.cpu.toFixed(0)+'%') + stat('Speed', p.freq ? (p.freq/1000).toFixed(2)+' GHz':'n/a') + stat('Processes', p.procs) + stat('Up time', up(p.uptime)),
     mem: stat('In use', fmt(p.mem_used)) + stat('Available', fmt(p.mem_available)) + stat('Utilization', p.mem_percent.toFixed(0)+'%') + stat('Total', fmt(p.mem_total)),
     disk: stat('Read speed', rate(p.disk_read)) + stat('Write speed', rate(p.disk_write)),
     net: stat('Send', rate(p.net_sent)) + stat('Receive', rate(p.net_recv)),
+    gpu: gpuStats(p), power: powerStats(p),
   }[cur];
   $('#stats').innerHTML = s;
   $('#cores').innerHTML = cur==='cpu' ? p.cores.map((v,i) => `<div class="core"><em>CPU ${i}</em><i style="height:${v}%"></i></div>`).join('') : '';
@@ -261,7 +274,7 @@ function drawAll() {
 async function loadPerf() {
   try {
     perf = await (await fetch('/api/performance')).json();
-    const v = {cpu:perf.cpu, mem:perf.mem_percent, disk:perf.disk_read+perf.disk_write, net:perf.net_sent+perf.net_recv};
+    const v = {cpu:perf.cpu, mem:perf.mem_percent, disk:perf.disk_read+perf.disk_write, net:perf.net_sent+perf.net_recv, gpu:perf.gpu, power:perf.battery ? perf.battery.percent : 0};
     Object.keys(R).forEach(k => { R[k].h.push(v[k]); if (R[k].h.length>N) R[k].h.shift(); });
     drawAll();
   } catch (e) {}
@@ -335,6 +348,30 @@ const tabLoad = {services: loadSvc, startup: loadStp, users: loadUsers};
 const activeTab = () => document.querySelector('section.on').id;
 function loadTab(t) { if (tabLoad[t]) tabLoad[t]().catch(() => {}); }
 setInterval(() => { const t = activeTab(); if (t==='services' || t==='users') loadTab(t); }, 4000);
+
+/* ---------- GPU and power panels ---------- */
+function gpuSub(p) {
+  if (p.gpu_info) return p.gpu_info.name;
+  return p.gpu_supported ? 'Total graphics engine use' : 'GPU data is not available on this computer (needs Windows, or an NVIDIA card with nvidia-smi).';
+}
+function gpuStats(p) {
+  if (!p.gpu_supported) return stat('Utilization', 'n/a');
+  const i = p.gpu_info; let s = stat('Utilization', p.gpu.toFixed(0)+'%');
+  if (i) {
+    if (i.mem_total) s += stat('GPU memory', `${fmt(i.mem_used*1048576)} / ${fmt(i.mem_total*1048576)}`);
+    if (i.temp !== null) s += stat('Temperature', i.temp + ' °C');
+    if (i.power !== null) s += stat('Power draw', i.power.toFixed(0) + ' W');
+  }
+  return s;
+}
+function powerStats(p) {
+  const b = p.battery;
+  let s = b ? stat('Battery', b.percent+'%') + stat('Power source', b.plugged ? 'Plugged in' : 'On battery')
+              + stat('Time left', b.secsleft > 0 ? `${Math.floor(b.secsleft/3600)}h ${Math.floor(b.secsleft%3600/60)}m` : (b.plugged ? 'n/a' : 'Calculating'))
+            : stat('Battery', 'None detected');
+  if (p.gpu_info && p.gpu_info.power !== null) s += stat('GPU power draw', p.gpu_info.power.toFixed(0) + ' W');
+  return s;
+}
 side();
 loadProcs(); loadPerf();
 setInterval(loadProcs, 2000);
